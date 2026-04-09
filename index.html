@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>삼각함수 시각화 탐구</title>
+    <style>
+        body { margin: 0; padding: 0; overflow: hidden; font-family: sans-serif; background-color: #fcfcfc; }
+        #app-container { display: flex; flex-direction: column; width: 100vw; height: 100vh; }
+        
+        /* 세로 모드 헤더 */
+        #header { 
+            display: flex; justify-content: space-between; align-items: center; 
+            padding: 10px 15px; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.06); z-index: 10; 
+        }
+
+        /* 가로 모드일 때 헤더 숨기기 및 레이아웃 조정 */
+        @media (orientation: landscape) {
+            #header { position: absolute; top: 0; left: 0; background: none; box-shadow: none; padding: 10px; width: auto; }
+            .header-title { display: none; } /* 제목 숨김 */
+        }
+
+        .btn-group { display: flex; gap: 6px; }
+        button { 
+            padding: 8px 12px; border: 1px solid #dcdcdc; border-radius: 8px; 
+            background-color: rgba(255,255,255,0.9); font-size: 13px; font-weight: bold; cursor: pointer; 
+        }
+        button.active-mode { background-color: #333; color: #fff; border-color: #333; }
+        
+        #canvas-container { flex: 1; position: relative; touch-action: none; background: #fff; }
+        canvas { display: block; }
+
+        .info-panel { 
+            position: absolute; top: 60px; left: 15px; background: rgba(255,255,255,0.7); 
+            padding: 8px; border-radius: 8px; font-size: 11px; pointer-events: none; border: 1px solid #eee;
+        }
+        @media (orientation: landscape) { .info-panel { top: 50px; } }
+
+        #fullscreen-btn { 
+            position: absolute; bottom: 20px; right: 20px; width: 45px; height: 45px; 
+            background: rgba(0,0,0,0.4); color: white; border: none; border-radius: 50%; 
+            font-size: 20px; display: flex; justify-content: center; align-items: center; z-index: 100;
+        }
+    </style>
+</head>
+<body>
+
+<div id="app-container">
+    <div id="header">
+        <div class="header-title">삼각함수 탐구</div>
+        <div class="btn-group">
+            <button id="btnSin" class="active-mode" onclick="setMode('sin')">Sin</button>
+            <button id="btnCos" onclick="setMode('cos')">Cos</button>
+            <button onclick="resetAll()">초기화</button>
+        </div>
+    </div>
+    <div id="canvas-container">
+        <canvas id="trigCanvas"></canvas>
+        <div class="info-panel" id="info">각도: 0.00 rad<br>값: 0.00</div>
+        <button id="fullscreen-btn" onclick="toggleFullScreen()">⛶</button>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('trigCanvas');
+    const ctx = canvas.getContext('2d');
+    const container = document.getElementById('canvas-container');
+    const infoPanel = document.getElementById('info');
+
+    let width, height, unit;
+    let totalAngle = 0, lastRawAngle = 0, isDragging = false, mode = 'sin';
+    let pathSin = [], pathCos = [];
+
+    const COL_BLACK = '#000', COL_GRAY = '#ddd', COL_SIN = '#2196F3', COL_COS = '#FF9800';
+
+    function init() {
+        // 실제 컨테이너 크기 측정
+        width = container.clientWidth;
+        height = container.clientHeight;
+        
+        const scale = window.devicePixelRatio || 1;
+        canvas.width = width * scale;
+        canvas.height = height * scale;
+        canvas.style.width = width + 'px';
+        canvas.style.height = height + 'px';
+        ctx.resetTransform();
+        ctx.scale(scale, scale);
+
+        // 가로모드일 때 더 큰 unit 확보
+        const isLandscape = width > height;
+        unit = isLandscape ? (height / 3.5) : (width / 7);
+        
+        draw();
+    }
+
+    function setMode(m) {
+        mode = m;
+        document.getElementById('btnSin').classList.toggle('active-mode', mode === 'sin');
+        document.getElementById('btnCos').classList.toggle('active-mode', mode === 'cos');
+        draw();
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, width, height);
+        const centerY = height / 2;
+        const circleCenterX = Math.max(unit * 1.5, 80);
+        const graphStartX = circleCenterX + unit * 1.8;
+        let viewOffset = totalAngle - (Math.PI / 2);
+
+        // 1. 축 및 눈금
+        ctx.strokeStyle = '#f0f0f0';
+        for (let i = Math.floor(viewOffset - 2); i < viewOffset + 15; i++) {
+            const xVal = i * (Math.PI / 2);
+            const screenX = graphStartX + (xVal - viewOffset) * unit;
+            if (screenX < graphStartX) continue;
+            ctx.beginPath(); ctx.moveTo(screenX, 0); ctx.lineTo(screenX, height); ctx.stroke();
+            
+            ctx.fillStyle = '#aaa';
+            ctx.textAlign = 'center';
+            let label = i % 2 === 0 ? (i/2==0?"0":i/2+"π") : "";
+            if(label) ctx.fillText(label, screenX, centerY + 20);
+        }
+
+        ctx.strokeStyle = '#333';
+        ctx.beginPath(); ctx.moveTo(graphStartX, centerY); ctx.lineTo(width, centerY); ctx.stroke();
+
+        // 2. 단위원
+        ctx.save();
+        ctx.translate(circleCenterX, centerY);
+        ctx.strokeStyle = COL_GRAY;
+        ctx.beginPath(); ctx.arc(0, 0, unit, 0, Math.PI*2); ctx.stroke();
+        
+        const px = Math.cos(totalAngle) * unit;
+        const py = -Math.sin(totalAngle) * unit;
+        
+        ctx.strokeStyle = COL_BLACK; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(px, py); ctx.stroke();
+        ctx.fillStyle = COL_BLACK; ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI*2); ctx.fill();
+
+        if (mode === 'cos') {
+            ctx.strokeStyle = COL_COS; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(px, 0); ctx.stroke();
+            ctx.setLineDash([3, 3]);
+            ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, py); ctx.stroke();
+        } else {
+            ctx.strokeStyle = COL_SIN; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, py); ctx.stroke();
+        }
+        ctx.restore();
+
+        // 3. 그래프 자취
+        ctx.save();
+        ctx.beginPath(); ctx.rect(graphStartX, 0, width - graphStartX, height); ctx.clip();
+        
+        let activePath = (mode === 'sin' ? pathSin : pathCos);
+        if (activePath.length > 1) {
+            ctx.strokeStyle = COL_BLACK; ctx.lineWidth = 2;
+            ctx.beginPath();
+            activePath.forEach((p, idx) => {
+                const sx = graphStartX + (p.x - viewOffset) * unit;
+                const sy = centerY - p.y * unit;
+                if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+            });
+            ctx.stroke();
+        }
+
+        const curVal = (mode === 'sin' ? Math.sin(totalAngle) : Math.cos(totalAngle));
+        const curGX = graphStartX + (totalAngle - viewOffset) * unit;
+        const curGY = centerY - curVal * unit;
+
+        ctx.fillStyle = COL_BLACK; ctx.beginPath(); ctx.arc(curGX, curGY, 4, 0, Math.PI*2); ctx.fill();
+        ctx.strokeStyle = (mode === 'sin' ? COL_SIN : COL_COS); ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(curGX, centerY); ctx.lineTo(curGX, curGY); ctx.stroke();
+        ctx.restore();
+
+        infoPanel.innerHTML = `각도: ${totalAngle.toFixed(2)} rad<br>값: ${curVal.toFixed(2)}`;
+    }
+
+    function handleMove(clientX, clientY) {
+        if (!isDragging) return;
+        const rect = canvas.getBoundingClientRect();
+        const circleCenterX = Math.max(unit * 1.5, 80);
+        const centerY = height / 2;
+        const dx = clientX - rect.left - circleCenterX;
+        const dy = centerY - (clientY - rect.top);
+        let currentRaw = Math.atan2(dy, dx);
+        let delta = currentRaw - lastRawAngle;
+        if (delta > Math.PI) delta -= Math.PI * 2;
+        if (delta < -Math.PI) delta += Math.PI * 2;
+        totalAngle += delta;
+        lastRawAngle = currentRaw;
+        pathSin.push({x: totalAngle, y: Math.sin(totalAngle)});
+        pathCos.push({x: totalAngle, y: Math.cos(totalAngle)});
+        if(pathSin.length > 1000) { pathSin.shift(); pathCos.shift(); }
+        draw();
+    }
+
+    canvas.addEventListener('mousedown', (e) => {
+        isDragging = true;
+        const rect = canvas.getBoundingClientRect();
+        lastRawAngle = Math.atan2(height/2 - (e.clientY - rect.top), e.clientX - rect.left - Math.max(unit * 1.5, 80));
+    });
+    window.addEventListener('mousemove', (e) => handleMove(e.clientX, e.clientY));
+    window.addEventListener('mouseup', () => isDragging = false);
+    canvas.addEventListener('touchstart', (e) => {
+        isDragging = true;
+        const t = e.touches[0];
+        const rect = canvas.getBoundingClientRect();
+        lastRawAngle = Math.atan2(height/2 - (t.clientY - rect.top), t.clientX - rect.left - Math.max(unit * 1.5, 80));
+        e.preventDefault();
+    }, {passive:false});
+    canvas.addEventListener('touchmove', (e) => { handleMove(e.touches[0].clientX, e.touches[0].clientY); e.preventDefault(); }, {passive:false});
+    canvas.addEventListener('touchend', () => isDragging = false);
+
+    function resetAll() { totalAngle = 0; pathSin = []; pathCos = []; draw(); }
+
+    function toggleFullScreen() {
+        const doc = window.document;
+        const docEl = doc.documentElement;
+        const requestFullScreen = docEl.requestFullscreen || docEl.mozRequestFullScreen || docEl.webkitRequestFullScreen || docEl.msRequestFullscreen;
+        const cancelFullScreen = doc.exitFullscreen || doc.mozCancelFullScreen || doc.webkitExitFullscreen || doc.msExitFullscreen;
+
+        if(!doc.fullscreenElement && !doc.mozFullScreenElement && !doc.webkitFullscreenElement && !doc.msFullscreenElement) {
+            requestFullScreen.call(docEl);
+        } else {
+            cancelFullScreen.call(doc);
+        }
+        setTimeout(init, 300); // 전체화면 전환 후 캔버스 리사이징
+    }
+
+    window.addEventListener('resize', init);
+    init();
+</script>
+</body>
+</html>
